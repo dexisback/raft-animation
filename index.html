@@ -20,7 +20,12 @@ table{width:100%;border-collapse:collapse;font-size:14px;background:var(--card);
 th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--bd);vertical-align:top}th{background:var(--bg);font-weight:700}
 .sc{overflow-x:auto}
 ul{padding-left:20px;margin:0 0 12px}li{margin-bottom:6px}
-.tabs{display:flex;gap:6px;overflow-x:auto;padding-bottom:6px;align-items:center}
+.tabs-shell{display:grid;grid-template-columns:32px minmax(0,1fr) 32px;gap:6px;align-items:center}
+.tabs{display:flex;gap:6px;overflow-x:auto;padding:0;align-items:center;scroll-behavior:smooth;scrollbar-width:none}
+.tabs::-webkit-scrollbar{display:none}
+.tabs-nav{width:32px;height:32px;padding:0;border:1px solid color-mix(in srgb,var(--F) 38%,var(--bd));border-radius:999px;background:color-mix(in srgb,var(--F) 10%,var(--card));color:var(--F);font:700 20px/1 system-ui,sans-serif;cursor:pointer;display:grid;place-items:center}
+.tabs-nav:hover{background:color-mix(in srgb,var(--F) 17%,var(--card))}
+.tabs-nav:focus-visible{outline:2px solid var(--F);outline-offset:2px}
 .tabs .lb{flex:none;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--mut);padding:0 4px}
 .tabs button{flex:none;border:1px solid var(--bd);background:var(--card);color:var(--tx);border-radius:999px;padding:6px 12px;font:inherit;font-size:13px;cursor:pointer}
 .tabs button.on{background:var(--tx);color:var(--bg)}
@@ -79,7 +84,11 @@ h2#ttl{font-size:18px;margin:14px 0 8px}
 
 <h2>Walkthrough</h2>
 <p>Seventeen short scenes on one simulated cluster. Pick a topic, press <b>Next</b> (or →), and watch the messages move. The first eleven follow the protocol in order; the last six cover the rest of the paper.</p>
+<div class="tabs-shell" aria-label="Walkthrough topics">
+<button class="tabs-nav" id="topic-prev" type="button" aria-label="Scroll topics backward">‹</button>
 <div class="tabs" id="tabs"></div>
+<button class="tabs-nav" id="topic-next" type="button" aria-label="Scroll topics forward">›</button>
+</div>
 <h2 id="ttl"></h2>
 <div id="stage"><div id="div"></div></div>
 <div class="leg">
@@ -243,6 +252,7 @@ const $=id=>document.getElementById(id),stage=$("stage");
 let si=0,i=0,prev={};
 function build(){const t=$("tabs");S.forEach((s,k)=>{if(k==0||k==11){const l=document.createElement("span");l.className="lb";l.textContent=k?"Deep dive":"Core protocol";t.appendChild(l)}
 const b=document.createElement("button");b.textContent=s.n;b.onclick=()=>go(k);t.appendChild(b)});go(0)}
+function scrollTopics(delta){$("tabs").scrollBy({left:delta,behavior:"smooth"})}
 function go(k){si=k;i=0;prev={};[...$("tabs").querySelectorAll("button")].forEach((b,j)=>b.classList.toggle("on",j==k));$("ttl").textContent=S[k].n;draw(false)}
 function stateAt(n){const sc=S[si],st=JSON.parse(JSON.stringify(sc.init));let z=0;
 for(let j=0;j<=n;j++){const s=sc.steps[j];if(s.s)for(const k in s.s)Object.assign(st[k],s.s[k]);if(s.z!=null)z=s.z}return[st,z]}
@@ -266,6 +276,7 @@ requestAnimationFrame(()=>requestAnimationFrame(()=>{e.style.left=x2+"px";e.styl
 function nx(){if(i<S[si].steps.length-1){i++;draw(true)}}
 function pv(){if(i>0){i--;prev={};draw(false);const m=S[si].steps[i].m;if(m)m.forEach(x=>fly(...x))}}
 $("nx").onclick=nx;$("pv").onclick=pv;$("rp").onclick=()=>{i=0;prev={};draw(false);let k=0;const t=setInterval(()=>{if(k++>=S[si].steps.length-1){clearInterval(t);return}nx()},2600)};
+$("topic-prev").onclick=()=>scrollTopics(-240);$("topic-next").onclick=()=>scrollTopics(240);
 onkeydown=e=>{if(e.key=="ArrowRight")nx();if(e.key=="ArrowLeft")pv()};
 build();
 </script></body></html>
