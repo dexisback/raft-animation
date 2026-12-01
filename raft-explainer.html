@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Raft, explained</title>
+<style>
+:root{--bg:#f6f5f1;--card:#fff;--tx:#1d1d1b;--mut:#6b6a64;--bd:#d9d7cf;--L:#1d9e55;--C:#d98a0b;--F:#3b7ddd;--bad:#d93b3b;--ok:#1d9e55;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#121211;--card:#1d1d1b;--tx:#efeee8;--mut:#9a988f;--bd:#34332f}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.65 system-ui,-apple-system,"Segoe UI",sans-serif}
+.w{max-width:860px;margin:0 auto;padding:20px 16px 60px}
+h1{font-size:34px;line-height:1.15;margin:20px 0 6px}
+.lead{color:var(--mut);font-size:18px;margin:0 0 8px}
+h2{font-size:22px;margin:40px 0 10px}
+h3{font-size:16px;margin:0 0 4px}
+p{margin:0 0 12px}code{font:13px ui-monospace,Menlo,monospace;background:var(--card);border:1px solid var(--bd);border-radius:5px;padding:1px 5px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin:12px 0}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:12px 14px;font-size:14.5px}
+.card p{margin:0;color:var(--mut)}
+table{width:100%;border-collapse:collapse;font-size:14px;background:var(--card);border:1px solid var(--bd);border-radius:12px;overflow:hidden}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--bd);vertical-align:top}th{background:var(--bg);font-weight:700}
+.sc{overflow-x:auto}
+ul{padding-left:20px;margin:0 0 12px}li{margin-bottom:6px}
+.tabs{display:flex;gap:6px;overflow-x:auto;padding-bottom:6px;align-items:center}
+.tabs .lb{flex:none;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--mut);padding:0 4px}
+.tabs button{flex:none;border:1px solid var(--bd);background:var(--card);color:var(--tx);border-radius:999px;padding:6px 12px;font:inherit;font-size:13px;cursor:pointer}
+.tabs button.on{background:var(--tx);color:var(--bg)}
+h2#ttl{font-size:18px;margin:14px 0 8px}
+#stage{position:relative;height:400px;background:var(--card);border:1px solid var(--bd);border-radius:14px;overflow:hidden}
+#div{position:absolute;top:0;bottom:0;left:38%;border-left:3px dashed var(--bad);opacity:0;transition:opacity .4s}
+#div.z{opacity:.8}
+.node{position:absolute;transform:translate(-50%,-50%);width:150px;background:var(--bg);border:2px solid var(--F);border-radius:12px;padding:6px 8px;transition:all .4s;font-size:12px;line-height:1.5}
+.node.L{border-color:var(--L)}.node.C{border-color:var(--C)}.node.F{border-color:var(--F)}.node.K{border-color:var(--mut);border-style:dotted}
+.node.dead{opacity:.28;filter:grayscale(1)}.node.ghost{opacity:.5;border-style:dashed}
+.node.bad{border-color:var(--bad);box-shadow:0 0 0 3px color-mix(in srgb,var(--bad) 35%,transparent)}
+.hd{display:flex;justify-content:space-between;align-items:center;font-weight:700;font-size:14px}
+.b{font-size:10px;color:#fff;border-radius:6px;padding:1px 6px;letter-spacing:.04em}
+.L .b{background:var(--L)}.C .b{background:var(--C)}.F .b{background:var(--F)}.K .b{background:var(--mut)}.dead .b{background:#777}
+.tm{color:var(--mut)}
+.log{display:flex;gap:2px;margin:5px 0 2px;min-height:22px;flex-wrap:wrap}
+.cell{min-width:20px;height:22px;border-radius:4px;text-align:center;line-height:22px;font-weight:600;font-size:11px;color:#fff;background:var(--C)}
+.cell.c{background:var(--L)}.cell.s{background:#7a5bd1;padding:0 4px}
+.cell.pop{animation:pop .6s}
+@keyframes pop{0%{transform:scale(.2)}60%{transform:scale(1.35)}100%{transform:scale(1)}}
+.tag{font-size:11px;color:var(--mut);min-height:14px}
+.bar{height:4px;background:var(--bd);border-radius:3px;margin-top:3px}.bar i{display:block;height:100%;background:var(--C);border-radius:3px;transition:width 1.6s linear}
+.msg{position:absolute;transform:translate(-50%,-50%);padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;color:#fff;white-space:nowrap;transition:left 1s ease-in-out,top 1s ease-in-out;z-index:5;pointer-events:none}
+.rv{background:var(--C)}.ae{background:var(--F)}.ok{background:var(--ok)}.no{background:var(--bad)}
+.leg{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--mut);margin-top:8px}
+.leg span:before{content:"";display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:4px;vertical-align:-1px;background:var(--k)}
+#cap{margin-top:12px;background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:12px 14px;min-height:96px;font-size:15px;line-height:1.55}
+#cap small{color:var(--mut);display:block;margin-bottom:4px}
+.ctl{display:flex;gap:8px;margin-top:10px}
+.ctl button{flex:1;padding:10px;border-radius:10px;border:1px solid var(--bd);background:var(--card);color:var(--tx);font:inherit;font-weight:600;cursor:pointer}
+.ctl button.p{background:var(--tx);color:var(--bg)}
+.ctl button:disabled{opacity:.4;cursor:default}
+@media(max-width:560px){.node{width:118px;font-size:11px}#stage{height:430px}h1{font-size:28px}}
+</style></head><body><div class="w">
+
+<h1>Raft, explained</h1>
+<p class="lead">A consensus algorithm built to be understood. A short read, then an interactive walkthrough of the whole protocol, then the parts people usually get wrong.</p>
+
+<h2>What Raft gives you</h2>
+<p>Raft keeps a <b>replicated log</b> identical across N servers, so they act as one fault-tolerant state machine: same commands, same order, same state. It assumes crash-recovery faults (no Byzantine behaviour), a network that can drop, delay, duplicate and reorder messages, and durable local storage. A cluster of <code>2f+1</code> servers tolerates <code>f</code> failures.</p>
+<p>Where Paxos agrees on one value at a time and leaves the rest to the implementer, Raft makes one opinionated choice, a <b>strong leader</b>: all writes flow through it, and data moves one way, leader → followers. That lets it split the problem into three parts.</p>
+<div class="grid">
+<div class="card"><h3>Leader election</h3><p>Terms, randomized timeouts, majority votes. At most one leader per term.</p></div>
+<div class="card"><h3>Log replication</h3><p>The leader appends, replicates with AppendEntries, commits on a majority.</p></div>
+<div class="card"><h3>Safety</h3><p>Election restriction plus a commit rule guarantee committed entries are never lost.</p></div>
+</div>
+
+<h2>Raft on one screen</h2>
+<div class="sc"><table>
+<tr><th>State</th><td><code>currentTerm</code>, <code>votedFor</code>, <code>log[]</code> (persisted before replying) · <code>commitIndex</code>, <code>lastApplied</code> · leader only: <code>nextIndex[]</code>, <code>matchIndex[]</code></td></tr>
+<tr><th>RequestVote</th><td><code>term, candidateId, lastLogIndex, lastLogTerm</code> → grant if term is current, no other vote this term, and candidate’s log is at least as up to date</td></tr>
+<tr><th>AppendEntries</th><td><code>term, leaderId, prevLogIndex, prevLogTerm, entries[], leaderCommit</code> → also the heartbeat. Rejected if the <code>prev</code> entry doesn’t match</td></tr>
+<tr><th>InstallSnapshot</th><td>Ships a snapshot to a follower whose needed entries were compacted away</td></tr>
+<tr><th>Rules of thumb</th><td>Higher term seen → adopt it and become follower · one vote per term · only up-to-date logs win votes · commit by counting replicas only for current-term entries</td></tr>
+</table></div>
+
+<h2>Walkthrough</h2>
+<p>Seventeen short scenes on one simulated cluster. Pick a topic, press <b>Next</b> (or →), and watch the messages move. The first eleven follow the protocol in order; the last six cover the rest of the paper.</p>
+<div class="tabs" id="tabs"></div>
+<h2 id="ttl"></h2>
+<div id="stage"><div id="div"></div></div>
+<div class="leg">
+<span style="--k:var(--C)">entry, not committed</span><span style="--k:var(--L)">committed</span><span style="--k:#7a5bd1">snapshot</span>
+<span style="--k:var(--F)">Follower</span><span style="--k:var(--C)">Candidate</span><span style="--k:var(--L)">Leader</span></div>
+<div id="cap"></div>
+<div class="ctl"><button id="pv">← Back</button><button id="rp">↻ Replay</button><button id="nx" class="p">Next →</button></div>
+
+<h2>Raft vs Paxos vs ZAB</h2>
+<div class="sc"><table>
+<tr><th></th><th>Paxos</th><th>Raft</th><th>ZAB (ZooKeeper)</th></tr>
+<tr><th>Built for</th><td>One value (Multi-Paxos for a log)</td><td>Replicated log</td><td>Primary-backup atomic broadcast</td></tr>
+<tr><th>Leader</th><td>Optional, loosely specified</td><td>Mandatory, strong</td><td>Mandatory</td></tr>
+<tr><th>Logical clock</th><td>Ballot number</td><td>Term</td><td>Epoch (in the <code>zxid</code>)</td></tr>
+<tr><th>Election</th><td>Separate from the core</td><td>Built in</td><td>Built in (discovery + sync)</td></tr>
+<tr><th>Ordering</th><td>Per slot</td><td>Log order</td><td>Total order, FIFO per client</td></tr>
+</table></div>
+
+<h2>Implementer’s checklist</h2>
+<ul>
+<li><b>Persist before you reply.</b> <code>currentTerm</code>, <code>votedFor</code> and the log must hit disk before answering any RPC, or a restart can cause a double vote.</li>
+<li><b>Reset the election timer only</b> on a valid AppendEntries from the current leader or when you grant a vote, not on every message.</li>
+<li><b>Truncate only on a real conflict.</b> A stale or duplicated AppendEntries must not delete entries that already match.</li>
+<li><b>Compare logs by last term first, then length</b> when deciding whether to grant a vote.</li>
+<li><b>Never commit old-term entries by counting replicas</b> (Figure 8). Commit a no-op at the start of each term.</li>
+<li><b>Apply on a separate loop</b> driven by <code>commitIndex</code>, so slow state machines don’t block replication.</li>
+<li><b>Make clients idempotent</b> (client ID + sequence number) and serve reads via ReadIndex or leases, not from stale leaders.</li>
+<li><b>Test under faults:</b> partitions, crashes mid-RPC, message reordering, plus a linearizability checker.</li>
+</ul>
+
+<h2>Further reading</h2>
+<ul>
+<li>Ongaro &amp; Ousterhout, <i>In Search of an Understandable Consensus Algorithm</i> (2014), the paper itself</li>
+<li>Diego Ongaro’s PhD thesis, for single-server membership changes, PreVote and client semantics in full</li>
+<li>raft.github.io for the original visualization and the list of implementations</li>
+</ul>
+</div>
+<script>
+const P3={A:[50,17],B:[19,76],C:[81,76]},P5={A:[50,13],B:[14,42],C:[86,42],D:[30,84],E:[70,84]};
+const f=(t,log,ci,x)=>Object.assign({r:"F",t,log,ci},x||{});
+const lead=(t,log,ci,x)=>f(t,log,ci,Object.assign({r:"L"},x||{}));
+const cl=tag=>({r:"K",t:0,log:[],ci:0,tag:tag||""});
+const S=[
+{n:"1. Why Raft exists",pos:P3,init:{A:lead(1,[1,1,1],3),B:f(1,[1,1,1],3),C:f(1,[1,1,1],3)},steps:[
+{c:"<b>Goal:</b> several servers should behave like ONE reliable server. Each keeps a <b>log</b> (list of commands, the boxes). If every log is identical and applied in order, every server ends up in the same state. Raft’s whole job: <b>keep the logs identical</b>, even when machines die."},
+{c:"A new command arrives, then <b>B crashes</b>. A and C still hold everything, so nothing is lost.",s:{A:{log:[1,1,1,1],ci:4},C:{log:[1,1,1,1],ci:4},B:{dead:1}}},
+{c:"B comes back and gets the entry it missed. That is consensus: <b>agree on the log, survive failures</b>. Raft splits this into 3 problems: leader election, log replication, safety.",s:{B:{dead:0,log:[1,1,1,1],ci:4}},m:[["A","B","copy entry","ae"]]}]},
+{n:"2. Leader, Follower, Candidate",pos:P3,init:{A:f(1,[],0),B:f(1,[],0),C:f(1,[],0)},steps:[
+{c:"Every server is always in exactly one state. All start as <b>Followers</b>: passive, they only answer messages."},
+{c:"A hears no leader for a while, so it becomes a <b>Candidate</b>: it adds 1 to its term and asks for votes.",s:{A:{r:"C",t:2}}},
+{c:"A gets a majority of votes (2 of 3) and becomes <b>Leader</b>. It sends heartbeats so nobody else starts an election.",s:{A:{r:"L"},B:{t:2},C:{t:2}},m:[["A","B","heartbeat","ae"],["A","C","heartbeat","ae"]]},
+{c:"If the leader dies, a follower will time out and the cycle repeats. Rule: <b>any server that sees a higher term immediately drops back to Follower</b>.",s:{A:{dead:1}}}]},
+{n:"3. Terms & elections",pos:P3,init:{A:f(1,[1],1,{to:100}),B:f(1,[1],1,{to:100}),C:f(1,[1],1,{to:100})},steps:[
+{c:"A <b>term</b> is Raft’s logical clock (a number that only goes up). Each follower has a <b>random election timeout</b>. Watch the orange bars drain."},
+{c:"A’s timer hits zero first (B and C still have time).",s:{A:{to:0},B:{to:45},C:{to:75}}},
+{c:"A: <b>term 1 → 2</b>, becomes Candidate, <b>votes for itself</b>.",s:{A:{r:"C",t:2,tag:"voted for: A"}}},
+{c:"A sends <b>RequestVote</b> to B and C. They update to term 2, vote for A and reset their timers.",s:{B:{t:2,to:100,tag:"voted for: A"},C:{t:2,to:100,tag:"voted for: A"}},m:[["A","B","RequestVote t2","rv"],["A","C","RequestVote t2","rv"]]},
+{c:"A has 2 of 3 votes = <b>majority</b>. It becomes Leader.",s:{A:{r:"L",to:undefined}},m:[["B","A","vote ✓","ok"],["C","A","vote ✓","ok"]]},
+{c:"<b>Why random timeouts?</b> If B and C timed out together, each would vote for itself, nobody gets a majority (<b>split vote</b>), and a new term starts. Randomness makes one server usually win before the others even start."}]},
+{n:"4. RequestVote",pos:P3,init:{A:lead(2,[1,1,2],2,{dead:1}),B:f(2,[1,1,2],2),C:f(2,[1,1],2)},steps:[
+{c:"Leader A crashed. Entry #3 (term 2) was on A and B = a majority, so it is <b>committed</b>. C never got it. Can C become leader and lose it?"},
+{c:"C times out first. It becomes candidate in term 3 and sends <b>RequestVote</b> carrying its last log entry: (index 2, term 1).",s:{C:{r:"C",t:3,tag:"voted for: C"}},m:[["C","B","RequestVote last=(2,t1)","rv"]]},
+{c:"B compares logs: its last entry is (3, term 2), C’s is older. <b>Rejected</b>: a candidate with a less up-to-date log never gets a vote.",s:{B:{t:3,tag:"my last: (3,t2)"}},m:[["B","C","REJECT: log behind","no"]]},
+{c:"Later B times out and runs in term 4.",s:{B:{r:"C",t:4,tag:"voted for: B"},C:{r:"F"}},m:[["B","C","RequestVote last=(3,t2)","rv"]]},
+{c:"C’s log is shorter, so it happily votes for B. B wins. <b>Committed entry #3 survived.</b> Any two majorities overlap, so at least one voter always has every committed entry and blocks outdated candidates.",s:{B:{r:"L"},C:{t:4,tag:"voted for: B"}},m:[["C","B","GRANT ✓","ok"]]}]},
+{n:"5. AppendEntries",pos:P3,init:{A:lead(2,[1,1],2),B:f(2,[1,1],2),C:f(2,[1,1],2)},steps:[
+{c:"Client sends <b>set x=1</b> to the leader A. Only the leader accepts writes."},
+{c:"A first appends it to <b>its own log</b>. Orange = not committed yet.",s:{A:{log:[1,1,2]}}},
+{c:"A sends <b>AppendEntries</b> to followers, with <code>prevLogIndex=2, prevLogTerm=1</code> (“the entry before this one should look like this”).",m:[["A","B","AppendEntries","ae"],["A","C","AppendEntries","ae"]]},
+{c:"Followers check the previous entry matches, append, and reply success.",s:{B:{log:[1,1,2]},C:{log:[1,1,2]}},m:[["B","A","success","ok"],["C","A","success","ok"]]},
+{c:"A sees a <b>majority</b> has it: entry is <b>committed</b> (green). A applies it and answers the client.",s:{A:{ci:3}}},
+{c:"The next AppendEntries (even an empty <b>heartbeat</b>) carries <code>leaderCommit=3</code>, so followers learn it is committed too.",s:{B:{ci:3},C:{ci:3}},m:[["A","B","heartbeat commit=3","ae"],["A","C","heartbeat commit=3","ae"]]}]},
+{n:"6. Log matching",pos:P3,init:{A:lead(3,[1,1,2,2,3],5),B:f(3,[1,1,2,2,3],5),C:f(3,[1,1,2,4],3)},steps:[
+{c:"<b>Property:</b> if two logs have an entry with the same index and term, then the command is the same <b>and everything before it is identical</b>. C’s 4th entry (term 4) breaks the match. Watch the leader fix it."},
+{c:"A sends entries after index 4, with <code>prev=(index 4, term 2)</code>.",m:[["A","B","prev=(4,t2)","ae"],["A","C","prev=(4,t2)","ae"]]},
+{c:"B has (4, t2) ✓. C has term 4 at index 4 ✗, so C <b>rejects</b>.",m:[["B","A","success","ok"],["C","A","REJECT","no"]]},
+{c:"A backs up one step (<code>nextIndex</code> for C decreases) and retries with <code>prev=(3, t2)</code>.",m:[["A","C","prev=(3,t2)","ae"]]},
+{c:"C matches at index 3. It <b>deletes</b> its conflicting entry and copies the leader’s. Logs identical. Checking ONE (index, term) pair proves the whole prefix matches.",s:{C:{log:[1,1,2,2,3],ci:5}},m:[["C","A","success","ok"]]}]},
+{n:"7. Commit index",pos:P3,init:{A:lead(2,[1,1,2],2,{tag:"matchIndex=3"}),B:f(2,[1,1,2],2,{tag:"matchIndex=3"}),C:f(2,[1,1],2,{tag:"matchIndex=2"})},steps:[
+{c:"Leader tracks <b>matchIndex</b> for every follower = the highest entry known to be on that server. Entry #3 is on A and B but not C."},
+{c:"A and B = 2 of 3 = majority, and entry 3 is from the <b>current term</b> (2). So the leader advances <b>commitIndex to 3</b>.",s:{A:{ci:3}}},
+{c:"Two separate numbers: <b>commitIndex</b> (safe) and <b>lastApplied</b> (actually run on the state machine). A loop applies entries in order while lastApplied &lt; commitIndex.",s:{A:{tag:"commit=3, applied=3"}}},
+{c:"C was just slow. It receives the entry and catches up. Followers learn commitIndex from the leader’s next message.",s:{C:{log:[1,1,2],ci:3,tag:"matchIndex=3"},B:{ci:3}},m:[["A","C","entry 3","ae"]]},
+{c:"<b>Gotcha (classic interview question):</b> a leader only commits by counting replicas for entries <b>from its own term</b>. Older-term entries become committed <i>indirectly</i> when a newer entry after them commits. Otherwise an old entry on a majority could still be overwritten later (the paper’s Figure 8)."}]},
+{n:"8. Leader crashes",pos:P3,init:{A:lead(2,[1,1,2],2),B:f(2,[1,1],2),C:f(2,[1,1],2)},steps:[
+{c:"A has entry #3 but never replicated it. It is <b>uncommitted</b> and the client never got an ack, so no promise is broken yet."},
+{c:"<b>A crashes.</b> B and C stop getting heartbeats.",s:{A:{dead:1}}},
+{c:"B times out first: term 3, candidate, asks C for a vote.",s:{B:{r:"C",t:3,tag:"voted for: B"}},m:[["B","C","RequestVote t3","rv"]]},
+{c:"C’s log is no more up to date than B’s, so C votes yes. <b>B is the new leader.</b>",s:{B:{r:"L"},C:{t:3,tag:"voted for: B"}},m:[["C","B","vote ✓","ok"]]},
+{c:"A new write arrives at B and is replicated to C.",s:{B:{log:[1,1,3],ci:3},C:{log:[1,1,3],ci:3}},m:[["B","C","entry (t3)","ae"]]},
+{c:"A restarts, still thinking it has entry #3 from term 2. B contacts it.",s:{A:{dead:0,r:"F",t:3}},m:[["B","A","AppendEntries t3","ae"]]},
+{c:"A’s check fails, it backs up, and its stale entry is <b>overwritten</b>. The leader’s log always wins. Committed entries are never lost; uncommitted ones may vanish.",s:{A:{log:[1,1,3],ci:3}}}]},
+{n:"9. Partitions",pos:{A:[14,22],B:[14,78],C:[80,16],D:[62,50],E:[80,84]},init:{A:lead(2,[1,1],2),B:f(2,[1,1],2),C:f(2,[1,1],2),D:f(2,[1,1],2),E:f(2,[1,1],2)},steps:[
+{c:"5 servers. A is leader. A commit needs a <b>majority = 3 of 5</b>."},
+{c:"<b>Network splits</b> into {A, B} and {C, D, E}. Neither side can talk across the dashed line.",z:1},
+{c:"A (still thinks it is leader) takes a write. Only A and B have it: 2 of 5, <b>can never commit</b> (stays orange).",s:{A:{log:[1,1,2]},B:{log:[1,1,2]}},m:[["A","B","entry","ae"]]},
+{c:"Right side hears no heartbeat. C times out and runs in term 3.",s:{C:{r:"C",t:3,tag:"voted for: C"}},m:[["C","D","RequestVote t3","rv"],["C","E","RequestVote t3","rv"]]},
+{c:"C gets 3 of 5 votes, becomes leader, and <b>commits</b> new writes. Two majorities must overlap, so two leaders can never both commit. No split-brain.",s:{C:{r:"L",log:[1,1,3],ci:3},D:{t:3,log:[1,1,3],ci:3},E:{t:3,log:[1,1,3],ci:3}},m:[["D","C","vote ✓","ok"],["E","C","vote ✓","ok"]]},
+{c:"<b>Partition heals.</b> A sees term 3 &gt; its term 2, <b>steps down</b>, and its uncommitted entry is overwritten by the new leader’s log.",z:0,s:{A:{r:"F",t:3,log:[1,1,3],ci:3},B:{t:3,log:[1,1,3],ci:3}},m:[["C","A","AppendEntries t3","ae"],["C","B","AppendEntries t3","ae"]]}]},
+{n:"10. Membership changes",pos:P5,init:{A:lead(2,[1,1],2,{tag:"config: old {A,B,C}"}),B:f(2,[1,1],2,{tag:"config: old"}),C:f(2,[1,1],2,{tag:"config: old"}),D:f(0,[],0,{ghost:1,tag:"new server"}),E:f(0,[],0,{ghost:1,tag:"new server"})},steps:[
+{c:"We want to grow from 3 servers to 5. Servers cannot all switch config at the same instant, and that gap is dangerous."},
+{c:"<b>Danger:</b> A and B still use the old config (majority = 2 of 3). C, D, E already use the new one (majority = 3 of 5). Both sides can win an election in the same term: <b>two leaders</b>.",s:{A:{bad:1},B:{tag:"config: old"},C:{tag:"config: new",t:3},D:{r:"L",t:3,bad:1,ghost:0,tag:"config: new"},E:{t:3,ghost:0,tag:"config: new"}}},
+{c:"<b>Fix 1: Joint consensus.</b> First commit a transition config where every decision needs a majority of the old set <b>and</b> the new set. Nobody can decide alone.",s:{A:{bad:0,tag:"joint: old AND new"},B:{tag:"joint: old AND new"},C:{t:2,tag:"joint: old AND new"},D:{r:"F",bad:0,t:2,log:[1,1],ci:2,tag:"joint: old AND new"},E:{t:2,log:[1,1],ci:2,tag:"joint: old AND new"}},m:[["A","D","catch up + config","ae"],["A","E","catch up + config","ae"]]},
+{c:"Once the joint config is committed, the leader commits the <b>new config</b> alone. Done.",s:{A:{tag:"config: new {A–E}"},B:{tag:"config: new"},C:{tag:"config: new"},D:{tag:"config: new"},E:{tag:"config: new"}},m:[["A","B","C_new","ae"],["A","C","C_new","ae"],["A","D","C_new","ae"],["A","E","C_new","ae"]]},
+{c:"<b>Fix 2 (used by etcd): one server at a time.</b> Any majority of N servers and any majority of N+1 always overlap, so the problem can’t happen. 3→5 is done as 3→4→5. Simpler."}]},
+{n:"11. Snapshots",pos:P3,init:{A:lead(3,[1,1,1,2,2,3,3,3],8),B:f(3,[1,1,1,2,2,3,3,3],8),C:f(3,[1,1],2)},steps:[
+{c:"The log grows forever: wasted disk and slow replay after restart. C is also far behind (only 2 entries)."},
+{c:"Each server <b>snapshots its state</b> and throws away the log up to that point. Purple <b>S6</b> = “state after entries 1–6”, saved with its last index &amp; term so the consistency check still works.",s:{A:{log:["S6",3,3],ci:3},B:{log:["S6",3,3],ci:3}}},
+{c:"Now C needs entry 3, but the leader has <b>deleted</b> it. A normal AppendEntries cannot work.",m:[["A","C","prev=(2)…","ae"],["C","A","need entry 3","no"]]},
+{c:"Leader sends its snapshot instead: <b>InstallSnapshot</b>, Raft’s third RPC. C replaces its state and log prefix. Caught up.",s:{C:{log:["S6",3,3],ci:3}},m:[["A","C","InstallSnapshot","ae"]]}]},
+{n:"12. Safety properties",pos:P3,init:{A:f(2,[1,1,2],3),B:f(2,[1,1,2],3),C:f(2,[1,1,2],3)},steps:[
+{c:"Raft promises <b>5 properties</b> that are always true: Election Safety, Leader Append-Only, Log Matching, Leader Completeness, State Machine Safety. One mini-scenario for each."},
+{c:"B times out and asks A for a vote in term 3.",s:{B:{r:"C",t:3,tag:"voted for: B"},A:{t:3,tag:"voted for: B"}},m:[["B","A","RequestVote t3","rv"]]},
+{c:"C also becomes a candidate in term 3 and asks A. A has <b>already voted this term</b>, so it refuses.",s:{C:{r:"C",t:3,tag:"voted for: C"}},m:[["C","A","RequestVote t3","rv"],["A","C","REJECT","no"]]},
+{c:"<b>1. Election Safety:</b> at most ONE leader per term. Each server votes once per term, so two candidates can’t both reach a majority. B wins with A’s vote.",s:{B:{r:"L",tag:""},C:{r:"F",tag:""}},m:[["A","B","vote ✓","ok"]]},
+{c:"<b>2. Leader Append-Only:</b> a leader never deletes or overwrites its own log, it only adds to the end. (Only <i>followers</i> ever get overwritten.)",s:{B:{log:[1,1,2,3]}}},
+{c:"<b>3. Log Matching:</b> A copies the entry. Same index + term ⇒ same command and identical history before it.",s:{A:{log:[1,1,2,3]}},m:[["B","A","AppendEntries","ae"]]},
+{c:"Entry 4 is on B and A (majority) so it is <b>committed</b>. C is missing it.",s:{B:{ci:4},A:{ci:4}}},
+{c:"B crashes and C runs for leader. A <b>refuses</b>: C’s log lacks the committed entry.",s:{B:{dead:1},C:{r:"C",t:4,tag:"voted for: C"},A:{t:4}},m:[["C","A","RequestVote t4","rv"],["A","C","REJECT: log behind","no"]]},
+{c:"A wins instead. <b>4. Leader Completeness:</b> every future leader already has every committed entry. <b>5. State Machine Safety:</b> so no two servers ever apply different commands at the same index.",s:{A:{r:"L",tag:"",t:4},C:{r:"F",t:4,tag:"",log:[1,1,2,3],ci:4}},m:[["A","C","AppendEntries","ae"]]}]},
+{n:"13. Safety proof",pos:P5,init:{A:f(2,[1,1,2],3,{tag:"has entry 3"}),B:f(2,[1,1,2],3,{tag:"has entry 3"}),C:f(2,[1,1,2],3,{tag:"has entry 3"}),D:f(2,[1,1],2,{tag:"missing entry 3"}),E:f(2,[1,1],2,{tag:"missing entry 3"})},steps:[
+{c:"<b>Claim (Leader Completeness):</b> a committed entry is in every later leader’s log. Setup: entry 3 is committed on A, B, C = 3 of 5. D and E lack it."},
+{c:"D (missing the entry) tries to become leader in term 3. It needs <b>3 votes</b>.",s:{D:{r:"C",t:3,tag:"voted for: D"}},m:[["D","A","RequestVote","rv"],["D","B","RequestVote","rv"],["D","C","RequestVote","rv"],["D","E","RequestVote","rv"]]},
+{c:"E votes yes (equal logs), but A, B, C each reject: their logs are more up to date. D has 2 votes, <b>cannot win</b>.",s:{E:{t:3,tag:"voted for: D"}},m:[["E","D","vote ✓","ok"],["A","D","REJECT","no"],["B","D","REJECT","no"],["C","D","REJECT","no"]]},
+{c:"<b>Why this is a law, not luck:</b> the entry is on a majority M1. A winner needs votes from a majority M2. <b>Any two majorities share at least one server</b>, call it V."},
+{c:"V has the entry and <b>voted for the winner</b>, but V only votes for logs at least as up to date as its own. So the winner’s log contains the entry. Assuming otherwise gives a contradiction. (Same last term ⇒ longer log wins; later last term ⇒ that term’s leader had it, by induction.)"},
+{c:"<b>State Machine Safety follows:</b> leaders always hold committed entries, never delete their own, and followers are overwritten to match. One more rule makes the proof work: leaders commit only entries from <b>their own term</b> by counting replicas (Figure 8)."}]},
+{n:"14. Client interaction",pos:{K:[15,18],A:[78,18],B:[22,76],C:[78,76]},init:{K:cl("request: set x=5 (client c1, seq 7)"),A:lead(2,[1,1,2],3),B:f(2,[1,1,2],3),C:f(2,[1,1,2],3)},steps:[
+{c:"The client doesn’t know which server is the leader. Every request carries a <b>client ID + sequence number</b> (c1, seq 7). Watch why."},
+{c:"Client tries B, a follower.",m:[["K","B","set x=5 (c1,7)","ae"]]},
+{c:"B redirects: followers never serve writes.",m:[["B","K","NOT LEADER → A","no"]]},
+{c:"Client resends to leader A, which appends it.",s:{A:{log:[1,1,2,2]}},m:[["K","A","set x=5 (c1,7)","ae"]]},
+{c:"A replicates it to B and C.",s:{B:{log:[1,1,2,2]},C:{log:[1,1,2,2]}},m:[["A","B","entry","ae"],["A","C","entry","ae"]]},
+{c:"Committed and applied. A records “c1 / seq 7 done”, but <b>A crashes before replying</b>. Client sees silence.",s:{A:{ci:4,tag:"applied c1/7",dead:1},B:{ci:4},C:{ci:4},K:{tag:"no reply… timeout"}}},
+{c:"B becomes the new leader (it has the committed entry).",s:{B:{r:"L",t:3},C:{t:3}}},
+{c:"Client <b>retries the same (c1, seq 7)</b>. B sees it was already applied and returns the saved result instead of running it again. That gives <b>exactly-once</b> behavior over at-least-once retries.",s:{B:{tag:"c1/7 already applied"},K:{tag:"got reply ✓"}},m:[["K","B","set x=5 (c1,7)","ae"],["B","K","done (cached)","ok"]]}]},
+{n:"15. Read consistency",dl:33,pos:{K:[50,12],A:[16,76],B:[50,76],C:[84,76]},init:{K:cl(),A:lead(2,[1,2],2,{tag:"x=1"}),B:f(2,[1,2],2,{tag:"x=1"}),C:f(2,[1,2],2,{tag:"x=1"})},steps:[
+{c:"Reads don’t change state, so can the leader just answer from memory? <b>Dangerous.</b> See why."},
+{c:"A gets cut off from B and C.",z:1},
+{c:"B and C elect B in term 3 and commit <b>x=2</b>. A doesn’t know and still thinks it is leader.",s:{B:{r:"L",t:3,log:[1,2,3],ci:3,tag:"x=2"},C:{t:3,log:[1,2,3],ci:3,tag:"x=2"}}},
+{c:"Client reads from A. A answers <b>x=1</b>: a <b>stale read</b>, which breaks linearizability.",s:{K:{tag:"got x=1 ✗ stale"}},m:[["K","A","GET x","ae"],["A","K","x=1 STALE","no"]]},
+{c:"<b>Fix: ReadIndex.</b> Before answering, a leader confirms it’s still leader by contacting a majority. A can’t, and learns term 3 exists.",z:0,s:{A:{r:"F",t:3},K:{tag:""}},m:[["A","B","still leader?","rv"],["B","A","no, term 3","no"]]},
+{c:"The real leader B notes its commit index, <b>checks with a majority</b>, waits until applied, then answers: x=2.",s:{K:{tag:"got x=2 ✓"}},m:[["K","B","GET x","ae"],["B","C","still leader?","rv"],["C","B","yes","ok"],["B","K","x=2 ✓","ok"]]},
+{c:"<b>3 options:</b> (1) put reads through the log: always safe, slow. (2) <b>ReadIndex</b>: heartbeat check, no log write. (3) <b>Lease reads</b>: skip the check while a recent heartbeat lease is valid, fastest but trusts clocks. Also: a new leader first commits a no-op in its own term so it knows its commit index."}]},
+{n:"16. Joint consensus in detail",pos:P5,init:{A:lead(2,[1,1],2,{tag:"config: old {A,B,C}"}),B:f(2,[1,1],2,{tag:"config: old"}),C:f(2,[1,1],2,{tag:"config: old"}),D:f(0,[],0,{ghost:1,tag:"new, learner (no vote)"}),E:f(0,[],0,{ghost:1,tag:"new, learner (no vote)"})},steps:[
+{c:"Goal: grow {A,B,C} → {A,B,C,D,E} safely, in detail."},
+{c:"<b>Step 0:</b> D and E join as <b>non-voting learners</b> and catch up first. Otherwise the slow new servers would stall commits.",s:{D:{t:2,log:[1,1],ci:2},E:{t:2,log:[1,1],ci:2}},m:[["A","D","catch up","ae"],["A","E","catch up","ae"]]},
+{c:"<b>Step 1:</b> leader appends <b>J = C_old,new</b> to its log. A server uses a config <b>the moment it is in its log</b>, not when committed.",s:{A:{log:[1,1,"J"],tag:"uses joint config"}}},
+{c:"J reaches only B. Need a majority of the old set <b>and</b> the new set: old 2/3 ✓, new 2/5 ✗. <b>Not committed.</b>",s:{B:{log:[1,1,"J"],tag:"uses joint config"},A:{tag:"old 2/3 ✓  new 2/5 ✗"}},m:[["A","B","J","ae"]]},
+{c:"Now C, D, E get it: old 3/3 ✓, new 5/5 ✓. <b>J is committed.</b> From here, no side can decide alone.",s:{C:{log:[1,1,"J"],tag:"joint"},D:{log:[1,1,"J"],ghost:0,tag:"joint"},E:{log:[1,1,"J"],ghost:0,tag:"joint"},A:{ci:3,tag:"old 3/3 ✓  new 5/5 ✓"},B:{ci:3}},m:[["A","C","J","ae"],["A","D","J","ae"],["A","E","J","ae"]]},
+{c:"<b>Step 2:</b> leader appends <b>N = C_new</b>. Now only the new majority (3 of 5) is needed. Once committed, the change is finished.",s:{A:{log:[1,1,"J","N"],ci:4,tag:"config: new {A–E}"},B:{log:[1,1,"J","N"],ci:4,tag:"new"},C:{log:[1,1,"J","N"],ci:4,tag:"new"},D:{log:[1,1,"J","N"],ci:4,tag:"new"},E:{log:[1,1,"J","N"],ci:4,tag:"new"}},m:[["A","B","N","ae"],["A","C","N","ae"],["A","D","N","ae"],["A","E","N","ae"]]},
+{c:"<b>Edge cases:</b> if the leader isn’t in C_new, it steps down after committing it. Removed servers stop hearing heartbeats and may time out and disrupt the cluster, so servers ignore RequestVote if they heard from a leader recently (and PreVote helps)."}]},
+{n:"17. Performance & tuning",pos:P3,init:{A:f(1,[1],1,{to:100}),B:f(1,[1],1,{to:100}),C:f(1,[1],1,{to:100})},steps:[
+{c:"The paper’s timing rule: <b>broadcastTime ≪ electionTimeout ≪ MTBF</b> (time between failures). Break it and Raft stays safe but loses availability."},
+{c:"<b>Timeout too short</b> (shorter than network round trips): servers keep timing out before heartbeats arrive. Terms climb, <b>no stable leader</b>.",s:{A:{r:"C",t:2,to:undefined},B:{r:"C",t:3,to:undefined},C:{r:"C",t:4,to:undefined}},m:[["A","B","RequestVote","rv"],["B","C","RequestVote","rv"],["C","A","RequestVote","rv"]]},
+{c:"<b>Good settings:</b> heartbeat every ~50 ms, randomized timeout ~150–300 ms. One leader, steady.",s:{A:{r:"L",t:4},B:{r:"F",t:4,to:100},C:{r:"F",t:4,to:100}},m:[["A","B","heartbeat","ae"],["A","C","heartbeat","ae"]]},
+{c:"<b>The real bottleneck is disk.</b> currentTerm, votedFor and the log must be saved (fsync) before replying to any RPC. That costs milliseconds per write.",s:{A:{tag:"fsync before reply"},B:{tag:"fsync before reply"},C:{tag:"fsync before reply"}}},
+{c:"<b>Optimizations:</b> batch many entries per AppendEntries and per fsync, pipeline requests, leader writes its disk in parallel with replication, ReadIndex or leases for reads, snapshots for compaction, and conflict hints so a lagging follower catches up faster.",s:{A:{log:[1,2,2,2,2],tag:"batched 4 entries",ci:5},B:{log:[1,2,2,2,2],ci:5,tag:"1 fsync for 4"},C:{log:[1,2,2,2,2],ci:5,tag:"1 fsync for 4"}},m:[["A","B","batch × 4","ae"],["A","C","batch × 4","ae"]]}]}
+];
+const $=id=>document.getElementById(id),stage=$("stage");
+let si=0,i=0,prev={};
+function build(){const t=$("tabs");S.forEach((s,k)=>{if(k==0||k==11){const l=document.createElement("span");l.className="lb";l.textContent=k?"Deep dive":"Core protocol";t.appendChild(l)}
+const b=document.createElement("button");b.textContent=s.n;b.onclick=()=>go(k);t.appendChild(b)});go(0)}
+function go(k){si=k;i=0;prev={};[...$("tabs").querySelectorAll("button")].forEach((b,j)=>b.classList.toggle("on",j==k));$("ttl").textContent=S[k].n;draw(false)}
+function stateAt(n){const sc=S[si],st=JSON.parse(JSON.stringify(sc.init));let z=0;
+for(let j=0;j<=n;j++){const s=sc.steps[j];if(s.s)for(const k in s.s)Object.assign(st[k],s.s[k]);if(s.z!=null)z=s.z}return[st,z]}
+function draw(anim){const sc=S[si],[st,z]=stateAt(i),step=sc.steps[i];
+stage.querySelectorAll(".node,.msg").forEach(e=>e.remove());$("div").style.left=(sc.dl||38)+"%";$("div").classList.toggle("z",!!z);
+const names={L:"LEADER",C:"CANDIDATE",F:"FOLLOWER",K:"CLIENT"};
+for(const k in st){const n=st[k],p=sc.pos[k],d=document.createElement("div");
+d.className="node "+n.r+(n.dead?" dead":"")+(n.ghost?" ghost":"")+(n.bad?" bad":"");d.style.left=p[0]+"%";d.style.top=p[1]+"%";
+const old=(prev[k]&&prev[k].log)||[];
+const cells=n.log.map((v,x)=>{const sn=typeof v=="string"&&v[0]=="S";return`<div class="cell ${sn?"s":x<n.ci?"c":""} ${anim&&x>=old.length?"pop":""}">${v}</div>`}).join("");
+d.innerHTML=`<div class="hd"><span>${k=="K"?"Client":k}</span><span class="b">${n.dead?"DOWN":names[n.r]}</span></div>${n.r=="K"?"":`<div class="tm">term ${n.t}</div><div class="log">${cells}</div>`}<div class="tag">${n.tag||""}</div>${n.to!=null&&n.r=="F"?`<div class="bar"><i style="width:${n.to}%"></i></div>`:""}`;
+stage.appendChild(d)}
+prev=st;
+$("cap").innerHTML=`<small>Topic ${si+1} of ${S.length} · step ${i+1} of ${sc.steps.length}</small>${step.c}`;
+$("pv").disabled=i==0;$("nx").disabled=i==sc.steps.length-1;
+if(anim&&step.m)step.m.forEach(m=>fly(...m))}
+function ctr(k){const p=S[si].pos[k];return[stage.clientWidth*p[0]/100,stage.clientHeight*p[1]/100]}
+function fly(a,b,l,kind){const e=document.createElement("div");e.className="msg "+kind;e.textContent=l;const[x1,y1]=ctr(a),[x2,y2]=ctr(b);
+e.style.left=x1+"px";e.style.top=y1+"px";stage.appendChild(e);
+requestAnimationFrame(()=>requestAnimationFrame(()=>{e.style.left=x2+"px";e.style.top=y2+"px"}));setTimeout(()=>e.remove(),1500)}
+function nx(){if(i<S[si].steps.length-1){i++;draw(true)}}
+function pv(){if(i>0){i--;prev={};draw(false);const m=S[si].steps[i].m;if(m)m.forEach(x=>fly(...x))}}
+$("nx").onclick=nx;$("pv").onclick=pv;$("rp").onclick=()=>{i=0;prev={};draw(false);let k=0;const t=setInterval(()=>{if(k++>=S[si].steps.length-1){clearInterval(t);return}nx()},2600)};
+onkeydown=e=>{if(e.key=="ArrowRight")nx();if(e.key=="ArrowLeft")pv()};
+build();
+</script></body></html>
